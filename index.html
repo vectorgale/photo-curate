@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhotoCurate — Smart Photo Deduplicator & Album Curator</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="js/exif.js"></script>
+  <script defer src="js/worker-code.js"></script>
+  <script defer src="js/cluster.js"></script>
+  <script defer src="js/zip.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand" id="brandHome" title="Reset / Start new scan">
+      <div class="brand-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3"/>
+          <circle cx="8.5" cy="8.5" r="1.5"/>
+          <polyline points="21 15 16 10 5 21"/>
+        </svg>
+      </div>
+      <div>
+        <span class="brand-name">PhotoCurate</span>
+        <span class="brand-badge">100% Private · Runs Locally</span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="btn btn-ghost btn-sm hidden" id="btnNewScan" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        New Folder
+      </button>
+      <button class="btn btn-ghost btn-sm" id="btnShareInfo" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+        Share App
+      </button>
+      <button class="btn btn-icon" id="btnTheme" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">
+        <svg id="iconSun" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        <svg id="iconMoon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- STEP 1: LANDING / DROP ZONE -->
+    <section id="landingView" class="landing">
+      <div class="hero">
+        <h1>Curate your best photos<br/><span>in minutes, not weekends.</span></h1>
+        <p class="hero-sub">
+          Drop any photo folder to automatically group burst shots and near-duplicates, pick the sharpest frame from every moment, and optionally curate down to any exact photo count you choose.
+        </p>
+      </div>
+
+      <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Drop a folder of photos or click to browse">
+        <div class="drop-icon">
+          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            <line x1="12" y1="11" x2="12" y2="17"/>
+            <polyline points="9 14 12 11 15 14"/>
+          </svg>
+        </div>
+        <h2>Drop your photo folder here</h2>
+        <p class="drop-hint">Supports JPG, PNG, and WebP · Videos are safely skipped · Photos never leave your device</p>
+        <div class="pre-target-bar" id="preTargetBar">
+          <span class="pre-target-label">How many photos do you want?</span>
+          <div class="segmented" id="preModeControl" role="group" aria-label="Target photo count mode">
+            <button type="button" class="seg-btn active" data-mode="all">All unique moments</button>
+            <button type="button" class="seg-btn" data-mode="custom">Exact number</button>
+          </div>
+          <div class="pre-target-custom hidden" id="preTargetCustom">
+            <input type="number" id="preNumTarget" min="1" max="50000" placeholder="e.g. 150" class="num-input num-input-wide" />
+            <span class="muted small">photos</span>
+          </div>
+        </div>
+        <div class="drop-buttons">
+          <button class="btn btn-primary btn-lg" id="btnPickFolder" type="button">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            Choose Photo Folder
+          </button>
+          <button class="btn btn-secondary btn-lg" id="btnPickFiles" type="button">
+            Select Individual Photos
+          </button>
+        </div>
+        <input id="inputFolder" type="file" webkitdirectory directory multiple accept="image/*" class="hidden" />
+        <input id="inputFiles" type="file" multiple accept="image/*" class="hidden" />
+      </div>
+
+      <div class="features-grid">
+        <div class="feature-card">
+          <div class="feature-title">Zero Cloud Uploads</div>
+          <p>All visual analysis runs inside your browser with Web Workers. Your private family photos stay strictly on your device.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-title">Smart Burst &amp; Duplicate Matching</div>
+          <p>Detects rapid bursts, slight framing/orientation shifts, and compressed messaging copies — automatically selecting the sharpest full-res shot.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-title">Choose Your Exact Photo Count</div>
+          <p>Keep every unique moment, or enter any target number you need — smart diversity pruning trims redundant sessions while protecting sparse dates.</p>
+        </div>
+        <div class="feature-card">
+          <div class="feature-title">Direct Folder or Lossless ZIP</div>
+          <p>Review groups visually, swap any auto-selected photo with one click, and copy untouched originals directly to a new folder or ZIP.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 2: SCANNING PROGRESS -->
+    <section id="scanView" class="scan-view hidden">
+      <div class="scan-card">
+        <div class="scan-header">
+          <div>
+            <h2 id="scanTitle">Scanning photos…</h2>
+            <p id="scanSub" class="muted">Extracting EXIF dates, visual hashes, color signatures, and sharpness scores</p>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btnCancelScan" type="button">Cancel</button>
+        </div>
+
+        <div class="progress-track">
+          <div id="scanProgressBar" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="scan-meta">
+          <span id="scanCounter">0 / 0 photos</span>
+          <span id="scanSpeed">Preparing workers…</span>
+        </div>
+
+        <div id="scanPreviewStrip" class="preview-strip"></div>
+      </div>
+    </section>
+
+    <!-- STEP 3: CURATION WORKSPACE -->
+    <section id="workspaceView" class="workspace hidden">
+      <!-- Top Stats + Export Bar -->
+      <div class="summary-bar">
+        <div class="stats-row">
+          <div class="stat-pill">
+            <span class="stat-label">Scanned</span>
+            <strong id="statScanned">0</strong>
+          </div>
+          <span class="stat-arrow">→</span>
+          <div class="stat-pill">
+            <span class="stat-label">Unique Moments</span>
+            <strong id="statUnique">0</strong>
+          </div>
+          <span class="stat-arrow">→</span>
+          <div class="stat-pill stat-pill-accent">
+            <span class="stat-label">Final Selected</span>
+            <strong id="statSelected">0</strong>
+          </div>
+          <div class="stat-meta" id="statMeta"></div>
+        </div>
+
+        <div class="export-actions">
+          <button class="btn btn-primary" id="btnExportFolder" type="button" title="Copy untouched original files into a chosen folder">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><polyline points="9 14 12 17 15 14"/></svg>
+            Save to Folder
+          </button>
+          <button class="btn btn-secondary" id="btnExportZip" type="button" title="Download all selected originals as a lossless ZIP archive">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Download ZIP
+          </button>
+          <button class="btn btn-ghost btn-sm" id="btnExportCsv" type="button" title="Download CSV grouping report">CSV</button>
+        </div>
+      </div>
+
+      <!-- Interactive Controls Panel -->
+      <div class="controls-panel">
+        <div class="control-group">
+          <label class="control-label">Similarity Grouping</label>
+          <div class="segmented" id="sensitivityControl" role="group" aria-label="Similarity sensitivity">
+            <button type="button" class="seg-btn" data-val="strict">Strict</button>
+            <button type="button" class="seg-btn active" data-val="balanced">Balanced</button>
+            <button type="button" class="seg-btn" data-val="aggressive">Aggressive</button>
+          </div>
+        </div>
+
+        <div class="control-group control-target">
+          <div class="target-header">
+            <label class="switch-label">
+              <input type="checkbox" id="chkTargetCap" />
+              <span>Choose exact photo count</span>
+            </label>
+            <div class="target-presets" id="targetPresets"></div>
+          </div>
+          <div class="target-inputs" id="targetInputs">
+            <input type="range" id="rangeTarget" min="1" max="100" value="100" />
+            <input type="number" id="numTarget" min="1" max="50000" value="100" class="num-input num-input-wide" aria-label="Desired photo count" />
+            <span class="muted small" id="targetMaxLabel">of 100 unique</span>
+          </div>
+        </div>
+
+        <div class="control-group control-right">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnToggleTimeline">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            Timeline Chart
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm hidden" id="btnResetOverrides" title="Clear manual keep/drop overrides">
+            Reset Manual Picks
+          </button>
+        </div>
+      </div>
+
+      <!-- Collapsible Monthly Timeline Chart -->
+      <div id="timelineCard" class="timeline-card hidden">
+        <div class="timeline-header">
+          <div>
+            <strong>Monthly Coverage</strong>
+            <span class="muted small"> · Click any month to filter</span>
+          </div>
+          <div class="timeline-legend">
+            <span><i class="dot dot-orig"></i> Unique Moments</span>
+            <span><i class="dot dot-kept"></i> Final Selected</span>
+            <button type="button" class="btn btn-ghost btn-xs hidden" id="btnClearMonthFilter">Clear Month Filter</button>
+          </div>
+        </div>
+        <div id="timelineBars" class="timeline-bars"></div>
+      </div>
+
+      <!-- Navigation Tabs + Search -->
+      <div class="tabs-bar">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="selected" role="tab">
+            Selected <span class="tab-count" id="tabCountSelected">0</span>
+          </button>
+          <button class="tab" data-tab="groups" role="tab">
+            Similar Groups <span class="tab-count" id="tabCountGroups">0</span>
+          </button>
+          <button class="tab hidden" data-tab="trimmed" id="tabBtnTrimmed" role="tab">
+            Trimmed to Target <span class="tab-count" id="tabCountTrimmed">0</span>
+          </button>
+          <button class="tab" data-tab="all" role="tab">
+            All Photos <span class="tab-count" id="tabCountAll">0</span>
+          </button>
+        </div>
+
+        <div class="tabs-right">
+          <span id="activeFilterPill" class="filter-pill hidden"></span>
+          <input type="search" id="searchInput" class="search-input" placeholder="Filter by filename or YYYY-MM…" />
+        </div>
+      </div>
+
+      <!-- Content Grid / Group Cards -->
+      <div id="contentContainer" class="content-container"></div>
+      <div id="loadMoreWrap" class="load-more-wrap hidden">
+        <button class="btn btn-secondary" id="btnLoadMore" type="button">Load more photos</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- LIGHTBOX MODAL -->
+  <div id="lightbox" class="modal hidden" role="dialog" aria-modal="true" aria-label="Photo viewer">
+    <div class="modal-backdrop" id="lightboxBackdrop"></div>
+    <div class="lightbox-shell">
+      <div class="lightbox-top">
+        <div class="lightbox-title">
+          <strong id="lbFilename">photo.jpg</strong>
+          <span id="lbMeta" class="muted small"></span>
+        </div>
+        <div class="lightbox-actions">
+          <button class="btn btn-sm" id="lbToggleKeep" type="button">Selected</button>
+          <button class="btn btn-icon" id="lbClose" type="button" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="lightbox-stage">
+        <button class="lb-nav lb-prev" id="lbPrev" type="button" aria-label="Previous photo">‹</button>
+        <img id="lbImage" alt="Full resolution preview" />
+        <button class="lb-nav lb-next" id="lbNext" type="button" aria-label="Next photo">›</button>
+      </div>
+
+      <div id="lbSiblingsWrap" class="lightbox-siblings hidden">
+        <div class="lb-sib-label muted small">Similar photos in this group — click any to pick as best:</div>
+        <div id="lbSiblings" class="lb-sib-strip"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- EXPORT PROGRESS MODAL -->
+  <div id="exportModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="dialog-card">
+      <h3 id="exportModalTitle">Exporting selected photos…</h3>
+      <p id="exportModalSub" class="muted small"></p>
+      <div class="progress-track">
+        <div id="exportProgressBar" class="progress-fill" style="width: 0%"></div>
+      </div>
+      <div class="scan-meta">
+        <span id="exportCounter">0 / 0</span>
+        <span id="exportPercent">0%</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHARE / HOST GUIDE MODAL -->
+  <div id="shareModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="shareBackdrop"></div>
+    <div class="dialog-card dialog-lg">
+      <div class="dialog-header">
+        <h3>Share PhotoCurate with Anyone</h3>
+        <button class="btn btn-icon" id="btnCloseShare" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="muted">
+        PhotoCurate is a 100% static, privacy-first web app with zero backend or server costs. Every user's photos stay locally in their own browser.
+      </p>
+      <div class="share-options">
+        <div class="share-option">
+          <strong>1. Instant Free Public URL (Fastest — 15 seconds)</strong>
+          <p>Go to <a href="https://app.netlify.com/drop" target="_blank" rel="noopener">Netlify Drop</a>, drag the <code>photo-curate</code> folder onto the page, and immediately get a live HTTPS link you can send to anyone.</p>
+        </div>
+        <div class="share-option">
+          <strong>2. GitHub Pages / Cloudflare Pages / Vercel</strong>
+          <p>Push the <code>photo-curate</code> folder to any Git repo and enable Pages (no build command needed — serve the root directory directly).</p>
+        </div>
+        <div class="share-option">
+          <strong>3. Share Offline as a Folder</strong>
+          <p>Zip and send the <code>photo-curate</code> folder — anyone can unzip it and double-click <code>index.html</code> right in Chrome, Edge, Safari, or Firefox.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <footer class="app-footer">
+    <span>100% local in-browser processing · Zero uploads, cookies, or tracking · Original files are never modified or deleted.</span>
+    <span>MIT License · Provided "AS IS" without warranty · Always verify exports before deleting originals.</span>
+  </footer>
+</body>
+</html>

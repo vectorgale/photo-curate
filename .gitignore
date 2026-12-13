@@ -1,0 +1,14 @@
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Keep sample media out of source control
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.mp4
+*.mov
+*.zip
+*.csv
